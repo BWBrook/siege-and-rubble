@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { flightPath } from "../src/ballistics";
-import { FORT, type Side, type WeaponId } from "../src/config";
+import { flightPath, STEP } from "../src/ballistics";
+import { FORT, RULES, type Side, type WeaponId } from "../src/config";
 import { Match } from "../src/match";
 import { Sim } from "../src/sim";
 
@@ -41,6 +41,22 @@ describe("shots", () => {
     },
   );
 
+  it("skid level from the crossbow all the way to the enemy's wall", () => {
+    const sim = new Sim();
+    const aim = { turn: 14, tilt: 0, pull: 0.8 };
+    const path = flightPath(0, "crossbow", aim);
+    const shot = sim.fire(0, "crossbow", aim);
+    let highest = 0;
+    for (let i = 0; i < path.length - 6; i++) {
+      sim.step();
+      highest = Math.max(highest, shot.body.translation().y);
+    }
+    const t = shot.body.translation();
+    expect(path.at(-1)!.x).toBeGreaterThan(9);
+    expect(highest).toBeLessThan(0.5);
+    expect(Math.hypot(t.x - path.at(-6)!.x, t.z - path.at(-6)!.z)).toBeLessThan(0.3);
+  });
+
   it("fly towards the enemy, and to the player's right when turned right", () => {
     const amber = flightPath(0, "catapult", { turn: 15, tilt: 45, pull: 0.5 }).at(-1)!;
     const cobalt = flightPath(1, "catapult", { turn: 15, tilt: 45, pull: 0.5 }).at(-1)!;
@@ -49,9 +65,9 @@ describe("shots", () => {
     expect(amber.z).toBeCloseTo(-cobalt.z);
   });
 
-  it.each<WeaponId>(["crossbow", "catapult"])("%s can reach past the enemy fort", (weapon) => {
-    const end = flightPath(0, weapon, { turn: 0, tilt: weapon === "crossbow" ? 10 : 45, pull: 1 }).at(-1)!;
-    expect(end.x).toBeGreaterThan(14);
+  it.each<WeaponId>(["crossbow", "catapult"])("%s can reach the enemy fort", (weapon) => {
+    const path = flightPath(0, weapon, { turn: 0, tilt: weapon === "crossbow" ? 0 : 45, pull: 1 });
+    expect(path.at(-1)!.x).toBeGreaterThan(9);
   });
 });
 
@@ -74,7 +90,7 @@ describe("a match", () => {
     match.fire();
     let steps = 0;
     for (; match.phase === "flying"; steps++) match.step();
-    expect(steps).toBeLessThan(6 * 60);
+    expect(steps * STEP).toBeLessThan(RULES.settleTimeout);
     const before = match.sim.pieces.map((p) => p.body.translation());
     for (let i = 0; i < 300; i++) match.step();
     match.sim.pieces.forEach((p, i) => {
@@ -86,7 +102,7 @@ describe("a match", () => {
   it("keeps aim within the weapon's limits", () => {
     const match = new Match();
     match.setAim({ pull: 9, turn: -500, tilt: 90 });
-    expect(match.aim).toEqual({ pull: 1, turn: -32, tilt: 20 });
+    expect(match.aim).toEqual({ pull: 1, turn: -32, tilt: 18 });
   });
 
   it("ends when one side has no figures standing", () => {

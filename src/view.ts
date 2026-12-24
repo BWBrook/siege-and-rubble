@@ -3,7 +3,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { flightPath, type Aim } from "./ballistics";
 import { RULES, WEAPONS, WORLD, type Side, type WeaponId } from "./config";
 import { sideSign, toWorld } from "./layout";
-import { buildPiece, buildWeapon, type WeaponModel } from "./models";
+import { buildPiece, buildWeapon, setGhost, type WeaponModel } from "./models";
 import { buildRoom } from "./room";
 import type { Match } from "./match";
 
@@ -96,6 +96,7 @@ export class View {
     this.poseWeapons(match, dt);
     this.drawGuide(match);
     this.moveCamera(match, dt, lookAtEnemy);
+    this.clearSightLine(match, lookAtEnemy);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -145,6 +146,21 @@ export class View {
     this.guide.instanceMatrix.needsUpdate = true;
   }
 
+  /** See through any part of the player's own fort that hides the weapon. */
+  private clearSightLine(match: Match, lookAtEnemy: boolean) {
+    const aiming = match.phase === "aiming" && !lookAtEnemy;
+    const spec = WEAPONS[match.weapon];
+    const at = toWorld(match.turn, spec.forward + 1, spec.across);
+    const line = new THREE.Line3(this.camera.position, new THREE.Vector3(at.x, 0.3, at.z));
+    const nearest = new THREE.Vector3();
+    for (const object of this.pieces.children) {
+      const { position } = object;
+      const behindWeapon = sideSign(match.turn) * (position.x - at.x) > 2;
+      const gap = line.closestPointToPoint(position, true, nearest).distanceTo(position);
+      setGhost(object, aiming && behindWeapon && gap < 2.3);
+    }
+  }
+
   private moveCamera(match: Match, dt: number, lookAtEnemy: boolean) {
     const s = sideSign(match.turn);
     const eye = new THREE.Vector3();
@@ -152,9 +168,9 @@ export class View {
     if (match.phase === "aiming" && !lookAtEnemy) {
       const spec = WEAPONS[match.weapon];
       const at = toWorld(match.turn, spec.forward, spec.across);
-      // High enough to see over your own fort, with the weapon clear of the controls.
-      eye.set(at.x + s * 10, 7.5, at.z);
-      target.set(at.x - s * 4, 1.2, at.z * 0.5);
+      // The weapon sits just above the controls, and the enemy flag just below the status.
+      eye.set(at.x + s * 9.5, 7.8, at.z);
+      target.set(at.x - s * 2.5, 2.2, at.z * 0.75);
     } else if (match.phase === "over") {
       eye.set(0, 13, 24);
       target.set(0, 0, 0);

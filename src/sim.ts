@@ -1,7 +1,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import { launch, STEP, type Aim, type Vec } from "./ballistics";
 import { FORT, RULES, WEAPONS, WORLD, type FortSpec, type Side, type WeaponId } from "./config";
-import { layoutFort, toWorld, type Shape } from "./layout";
+import { crown, layoutFort, studPositions, toWorld, type Shape } from "./layout";
 
 export interface Quat {
   x: number;
@@ -9,12 +9,11 @@ export interface Quat {
   z: number;
   w: number;
 }
-export type PieceShape = Shape | { kind: "bolt" | "boulder"; radius: number; length: number };
+export type PieceShape = Shape | { kind: "disc" };
 
 export interface Piece {
   side: Side;
   shape: PieceShape;
-  trim: boolean;
   body: RAPIER.RigidBody;
   /** Pose before the latest step, for smooth drawing between steps. */
   last: { p: Vec; q: Quat };
@@ -24,6 +23,8 @@ export interface Figure extends Piece {
   out: boolean;
 }
 interface Shot extends Piece {
+  collider: RAPIER.Collider;
+  /** Has struck something other than the floor. */
   hasHit: boolean;
 }
 
@@ -40,6 +41,7 @@ export class Sim {
   /** Hardest knock the latest shot took during the last step. */
   impact = 0;
   private readonly world: RAPIER.World;
+  private readonly floor: RAPIER.Collider;
   private shot: Shot | null = null;
 
   /** Load the physics engine. Call once before creating a Sim. */
@@ -48,7 +50,8 @@ export class Sim {
   constructor(fort: FortSpec = FORT) {
     this.world = new RAPIER.World({ x: 0, y: -WORLD.gravity, z: 0 });
     this.world.timestep = STEP;
-    this.world.createCollider(
+    this.world.numSolverIterations = 8; // twice the default, so that stacks settle sooner
+    this.floor = this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(60, 1, 60).setTranslation(0, -1, 0).setFriction(0.9),
     );
     for (const side of [0, 1] as Side[]) {
@@ -61,13 +64,12 @@ export class Sim {
     this.world.free();
   }
 
-  private addPiece(side: Side, shape: PieceShape, trim: boolean, desc: RAPIER.RigidBodyDesc): Piece {
+  private addPiece(side: Side, shape: PieceShape, desc: RAPIER.RigidBodyDesc): Piece {
     const body = this.world.createRigidBody(desc);
-    return { side, shape, trim, body, last: { p: body.translation(), q: body.rotation() } };
+    return { side, shape, body, last: { p: body.translation(), q: body.rotation() } };
   }
 
   private buildFort(side: Side, fort: FortSpec) {
-    const { density, friction } = WORLD.brick;
     // Each side is the other turned half way round.
     const facing = side === 0 ? { x: 0, y: 0, z: 0, w: 1 } : { x: 0, y: 1, z: 0, w: 0 };
     for (const item of layoutFort(fort)) {
@@ -76,18 +78,15 @@ export class Sim {
         .setTranslation(x, item.y, z)
         .setRotation(facing)
         .setAngularDamping(2.5); // stops loose drums and figures rolling for ever
-      const piece = this.addPiece(side, item.shape, item.trim, desc);
-      const shape = item.shape;
-      if (shape.kind === "figure") {
+      const piece = this.addPiece(side, item.shape, desc);
+      if (item.shape.kind === "figure") {
         this.addFigureColliders(piece.body);
-        const figure = Object.assign(piece, { out: false });
-        this.figures.push(figure);
+        this.figures.push(Object.assign(piece, { out: false }));
       } else {
-        const collider =
-          shape.kind === "box"
-            ? RAPIER.ColliderDesc.cuboid(shape.x / 2, shape.y / 2, shape.z / 2)
-            : RAPIER.ColliderDesc.cylinder(shape.height / 2, shape.radius);
-        this.world.createCollider(collider.setDensity(density).setFriction(friction), piece.body);
+        const { density, friction } = WORLD.block;
+        for (const collider of stoneColliders(item.shape)) {
+          this.world.createCollider(collider.setDensity(density).setFriction(friction), piece.body);
+        }
       }
       this.pieces.push(piece);
     }
@@ -114,24 +113,28 @@ export class Sim {
 
   fire(side: Side, weapon: WeaponId, aim: Aim): Piece {
     const { position: p, velocity: v } = launch(side, weapon, aim);
-    const { shape, radius, length, density } = WEAPONS[weapon].shot;
+    const { radius, thickness, density, friction, bounce } = WORLD.disc;
+    // Spin about its own axis keeps a flat disc level. A tumbling one turns
+    // head over heels in the direction it is thrown.
+    const flat = WEAPONS[weapon].flight === "flat";
+    const spin = flat ? { x: 0, y: 25, z: 0 } : { x: v.z * 0.5, y: 0, z: -v.x * 0.5 };
     const desc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(p.x, p.y, p.z)
       .setLinvel(v.x, v.y, v.z)
+      .setAngvel(spin)
       .setCcdEnabled(true);
-    if (shape === "bolt") desc.setRotation(pointAlong(v));
-    const piece = this.addPiece(side, { kind: shape, radius, length }, true, desc);
-    const collider =
-      shape === "bolt" ? RAPIER.ColliderDesc.cylinder(length / 2, radius) : RAPIER.ColliderDesc.ball(radius);
-    this.world.createCollider(
-      collider
+    const piece = this.addPiece(side, { kind: "disc" }, desc);
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.cylinder(thickness / 2, radius)
         .setDensity(density)
-        .setFriction(0.6)
-        .setRestitution(0.1)
+        .setFriction(friction)
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+        .setRestitution(bounce)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
         .setCollisionGroups(groups(1, EVERYTHING & ~weaponBit(side))),
       piece.body,
     );
-    this.shot = Object.assign(piece, { hasHit: false });
+    this.shot = Object.assign(piece, { collider, hasHit: false });
     this.pieces.push(piece);
     return piece;
   }
@@ -141,27 +144,24 @@ export class Sim {
       piece.last.p = piece.body.translation();
       piece.last.q = piece.body.rotation();
     }
-    const before = this.shot?.body.linvel();
+    const shot = this.shot;
+    const before = shot?.body.linvel();
     this.world.step();
     this.impact = 0;
-    if (!this.shot || !before) return;
+    if (!shot || !before) return;
 
-    const after = this.shot.body.linvel();
-    const kick = Math.hypot(
-      after.x - before.x,
-      after.y - before.y + (this.shot.hasHit ? 0 : WORLD.gravity * STEP),
-      after.z - before.z,
-    );
+    const after = shot.body.linvel();
+    const kick = Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z);
     if (kick > 0.8) this.impact = kick;
-    if (this.shot.hasHit) return;
-    if (kick > 0.05) {
-      // Damping only starts on contact, so flight matches the aiming guide.
-      this.shot.hasHit = true;
-      this.shot.body.setAngularDamping(10);
-      this.shot.body.setLinearDamping(0.8);
-    } else if (this.shot.shape.kind === "bolt") {
-      this.shot.body.setRotation(pointAlong(after), true);
-    }
+    if (shot.hasHit) return;
+    this.world.contactPairsWith(shot.collider, (other) => {
+      // Damping stops a disc rolling for ever on its edge. It waits for the first
+      // contact so that flight and skidding match the aiming guide.
+      shot.body.setAngularDamping(3);
+      if (other.handle === this.floor.handle) return;
+      shot.hasHit = true;
+      shot.body.setLinearDamping(0.8);
+    });
   }
 
   /** Whether a figure is lying down, or leaning too far to count as standing. */
@@ -194,12 +194,42 @@ function isSlow({ body }: Piece) {
   return Math.hypot(v.x, v.y, v.z) < 0.25 && Math.hypot(w.x, w.y, w.z) < 0.7;
 }
 
-/** Rotation that takes the y axis, which a bolt lies along, to a direction. */
-function pointAlong(v: Vec): Quat {
-  const n = Math.hypot(v.x, v.y, v.z) || 1;
-  const q = { x: v.z / n, y: 0, z: -v.x / n, w: 1 + v.y / n };
-  const m = Math.hypot(q.x, q.z, q.w);
-  if (m < 1e-6) return { x: 1, y: 0, z: 0, w: 0 };
-  return { x: q.x / m, y: 0, z: q.z / m, w: q.w / m };
+/** Colliders for a wall block or a tower part, centred on the piece. */
+function stoneColliders(shape: Shape): RAPIER.ColliderDesc[] {
+  if (shape.kind === "drum") return [RAPIER.ColliderDesc.cylinder(shape.height / 2, shape.radius)];
+  if (shape.kind === "crown") return crownColliders(shape.radius, shape.height);
+  if (shape.kind === "figure") return [];
+
+  const { height: H, depth: D, stud, studHeight } = WORLD.block;
+  // The studs of the block below fit between two skirts, with a little play.
+  const recess = studHeight + 0.03;
+  const skirt = (D - stud) / 2 - 0.04;
+  const boxAt = (along: number, y: number, aside: number, sizeAlong: number, sizeY: number, sizeAside: number) => {
+    const [x, z, w, d] = shape.turned ? [along, aside, sizeAlong, sizeAside] : [aside, along, sizeAside, sizeAlong];
+    return RAPIER.ColliderDesc.cuboid(w / 2, sizeY / 2, d / 2).setTranslation(x, y, z);
+  };
+  const L = shape.length - 0.01; // keeps neighbours from starting out in contact
+  return [
+    boxAt(0, recess / 2, 0, L, H - recess, D),
+    ...[-1, 1].map((s) => boxAt(0, (recess - H) / 2, (s * (D - skirt)) / 2, L, recess, skirt)),
+    ...studPositions(shape.length).map((at) => boxAt(at, (H + studHeight) / 2, 0, stud, studHeight, stud)),
+  ];
 }
 
+function crownColliders(radius: number, height: number) {
+  const top = crown.topRadius(radius);
+  const lip = height * crown.lip;
+  const { height: h, width, depth } = crown.merlon;
+  const merlons = Array.from({ length: crown.merlons }, (_, i) => {
+    const a = ((i + 0.5) / crown.merlons) * Math.PI * 2;
+    const r = top - depth / 2;
+    return RAPIER.ColliderDesc.cuboid(depth / 2, h / 2, width / 2)
+      .setTranslation(Math.cos(a) * r, (height + h) / 2, Math.sin(a) * r)
+      .setRotation({ x: 0, y: Math.sin(-a / 2), z: 0, w: Math.cos(a / 2) });
+  });
+  return [
+    RAPIER.ColliderDesc.cylinder((height - lip) / 2, radius).setTranslation(0, -lip / 2, 0),
+    RAPIER.ColliderDesc.cylinder(lip / 2, top).setTranslation(0, (height - lip) / 2, 0),
+    ...merlons,
+  ];
+}

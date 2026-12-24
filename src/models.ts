@@ -1,11 +1,14 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { TEAMS, WEAPONS, WORLD, type Side, type WeaponId } from "./config";
-import type { Piece, PieceShape } from "./sim";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { TEAMS, WEAPONS, WORLD, type Emblem, type Side, type WeaponId } from "./config";
+import { crown, studPositions } from "./layout";
+import type { Piece } from "./sim";
 
 const plastic = (color: string, roughness = 0.42) => new THREE.MeshStandardMaterial({ color, roughness });
 const teamPlastic = TEAMS.map((t) => plastic(t.color));
-// A few close shades of stone keep the brick courses readable.
+const accentPlastic = TEAMS.map((t) => plastic(t.accent));
+// A few close shades of stone keep the blocks readable.
 const stonePlastic = TEAMS.map((t) =>
   [0, -0.035, 0.03].map((shade) => {
     const m = plastic(t.stone, 0.6);
@@ -16,7 +19,7 @@ const stonePlastic = TEAMS.map((t) =>
 const wood = plastic("#8a5a34", 0.7);
 const darkWood = plastic("#5d3a22", 0.7);
 const iron = plastic("#3c3a44", 0.35);
-const boulderPlastic = plastic("#77707a", 0.75);
+const shadow = plastic("#2a1a2e", 0.9);
 const cord = plastic("#f3ead7", 0.9);
 
 function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) {
@@ -35,41 +38,160 @@ function cached(key: string, make: () => THREE.BufferGeometry) {
   return g;
 }
 
-/** A drum with a bevelled rim, so that stacked drums show a seam. */
+function lathe(outline: [number, number][]) {
+  return new THREE.LatheGeometry(outline.map(([x, y]) => new THREE.Vector2(x, y)), 48);
+}
+
+/** Bevelled rims and a groove half way up, so the stack reads as stonework. */
 function drumGeometry(radius: number, height: number) {
   const h = height / 2;
-  const b = 0.05;
-  const outline = [[0, -h], [radius - b, -h], [radius, -h + b], [radius, h - b], [radius - b, h], [0, h]];
-  return new THREE.LatheGeometry(outline.map(([x, y]) => new THREE.Vector2(x, y)), 32);
+  const b = 0.06;
+  return lathe([
+    [0, -h], [radius - b, -h], [radius, -h + b], [radius, -b], [radius - b, 0], [radius, b],
+    [radius, h - b], [radius - b, h], [0, h],
+  ]);
 }
+
+/** A wall block: studs on top, and a channel beneath that fits over them. */
+function blockGeometry(length: number, turned: boolean) {
+  const { height: H, depth: D, stud, studHeight } = WORLD.block;
+  const recess = studHeight + 0.03;
+  const skirt = (D - stud) / 2 - 0.04;
+  const L = length - 0.02;
+  const part = (x: number, y: number, z: number, px: number, py: number, pz: number, r: number) =>
+    new RoundedBoxGeometry(x, y, z, 2, r).translate(px, py, pz);
+  const parts = [part(D, H - recess, L, 0, recess / 2, 0, 0.06)];
+  for (const s of [-1, 1]) {
+    parts.push(part(skirt, recess, L, (s * (D - skirt)) / 2, (recess - H) / 2, 0, 0.035));
+    parts.push(part(D * 0.6, recess, 0.06, 0, (recess - H) / 2, (s * (L - 0.1)) / 2, 0.01));
+  }
+  for (const at of studPositions(length)) parts.push(part(stud, studHeight + 0.1, stud, 0, (H + studHeight - 0.1) / 2, at, 0.05));
+  const merged = mergeGeometries(parts);
+  return turned ? merged.rotateY(Math.PI / 2) : merged;
+}
+
+/** Each side's badge, about one unit across and facing +z. */
+function emblemShapes(emblem: Emblem): THREE.Shape[] {
+  if (emblem === "sun") {
+    const rays = new THREE.Shape();
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      const r = i % 2 ? 0.3 : 0.5;
+      rays[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r);
+    }
+    rays.holes.push(new THREE.Path().absarc(0, 0, 0.17, 0, Math.PI * 2, true));
+    return [rays];
+  }
+  return [-0.22, 0.12].map((y) => {
+    const wave = new THREE.Shape();
+    const curve = (x: number) => y + Math.sin(x * Math.PI * 4) * 0.09;
+    for (let i = 0; i <= 24; i++) wave[i ? "lineTo" : "moveTo"](i / 24 - 0.5, curve(i / 24 - 0.5));
+    for (let i = 24; i >= 0; i--) wave.lineTo(i / 24 - 0.5, curve(i / 24 - 0.5) + 0.15);
+    return wave;
+  });
+}
+const emblemGeometry = (side: Side) =>
+  cached(`emblem${side}`, () =>
+    new THREE.ExtrudeGeometry(emblemShapes(TEAMS[side].emblem), { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5),
+  );
 
 export function buildPiece(piece: Piece, index: number): THREE.Object3D {
-  const s: PieceShape = piece.shape;
-  const team = teamPlastic[piece.side];
-  const material = piece.trim ? team : stonePlastic[piece.side][(index * 7) % 3];
+  const s = piece.shape;
+  const stone = stonePlastic[piece.side][(index * 7) % 3];
   switch (s.kind) {
-    case "box":
-      return mesh(cached(`box${s.x}/${s.y}/${s.z}`, () => box(s.x, s.y, s.z)), material);
+    case "block":
+      return mesh(cached(`block${s.length}${s.turned}`, () => blockGeometry(s.length, s.turned)), stone);
     case "drum":
-      return mesh(cached(`drum${s.radius}/${s.height}`, () => drumGeometry(s.radius, s.height)), material);
+      return buildDrum(s.radius, s.height, stone);
+    case "crown":
+      return buildCrown(s.radius, s.height, piece.side, stone);
     case "figure":
       return buildFigure(piece.side, s.leader);
-    case "boulder":
-      return mesh(cached(`boulder${s.radius}`, () => new THREE.IcosahedronGeometry(s.radius, 2)), boulderPlastic);
-    case "bolt":
-      return buildBolt(s.radius, s.length, piece.side);
+    case "disc":
+      return buildDisc(piece.side);
   }
 }
 
-function buildBolt(radius: number, length: number, side: Side) {
+const ghosts = new Map<THREE.Material, THREE.Material>();
+
+/** Make a piece see-through, or solid again. */
+export function setGhost(object: THREE.Object3D, ghost: boolean) {
+  if (!!object.userData.ghost === ghost) return;
+  object.userData.ghost = ghost;
+  object.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return;
+    const solid: THREE.Material = (part.userData.solid ??= part.material);
+    if (!ghosts.has(solid)) {
+      const clear = solid.clone();
+      Object.assign(clear, { transparent: true, opacity: 0.16, depthWrite: false });
+      ghosts.set(solid, clear);
+    }
+    part.material = ghost ? ghosts.get(solid)! : solid;
+  });
+}
+
+function buildDrum(radius: number, height: number, stone: THREE.Material) {
   const g = new THREE.Group();
-  g.add(mesh(cached("bolt-shaft", () => tube(radius * 0.6, length * 0.8)), wood, 0, -length * 0.1));
-  g.add(mesh(cached("bolt-head", () => tube(radius, length * 0.28, radius * 0.75)), iron, 0, length * 0.36));
-  for (const turn of [0, Math.PI / 2]) {
-    const fin = mesh(cached("bolt-fin", () => box(radius * 2, length * 0.25, 0.03)), teamPlastic[side], 0, -length * 0.36);
-    fin.rotation.y = turn;
-    g.add(fin);
+  g.add(mesh(cached(`drum${radius}/${height}`, () => drumGeometry(radius, height)), stone));
+  for (let i = 0; i < 4; i++) {
+    const slit = mesh(cached("slit", () => box(0.06, 0.5, 0.13)), shadow);
+    const a = (i * Math.PI) / 2;
+    slit.position.set(Math.cos(a) * (radius - 0.01), 0, Math.sin(a) * (radius - 0.01));
+    slit.rotation.y = -a;
+    g.add(slit);
   }
+  return g;
+}
+
+/** The flared top of a tower, with its battlements and flag. */
+function buildCrown(radius: number, height: number, side: Side, stone: THREE.Material) {
+  const g = new THREE.Group();
+  const top = crown.topRadius(radius);
+  const h = height / 2;
+  const lipBase = h - height * crown.lip;
+  g.add(mesh(lathe([[0, -h], [radius - 0.06, -h], [radius, -h + 0.06], [radius, lipBase - 0.25], [top - 0.05, lipBase]]), stone));
+  g.add(mesh(lathe([[top - 0.05, lipBase], [top, lipBase + 0.05], [top, h - 0.05], [top - 0.05, h], [0, h]]), teamPlastic[side]));
+  const m = crown.merlon;
+  for (let i = 0; i < crown.merlons; i++) {
+    const a = ((i + 0.5) / crown.merlons) * Math.PI * 2;
+    const r = top - m.depth / 2;
+    const merlon = mesh(cached("merlon", () => box(m.depth, m.height, m.width)), teamPlastic[side]);
+    merlon.position.set(Math.cos(a) * r, h + m.height / 2, Math.sin(a) * r);
+    merlon.rotation.y = -a;
+    g.add(merlon);
+  }
+  // The flag has no collider: a pole would prop the fallen crown up oddly.
+  const pole = 1.7;
+  g.add(mesh(tube(0.045, pole), darkWood, -radius * 0.6, h + pole / 2));
+  g.add(mesh(new THREE.SphereGeometry(0.09, 16, 12), accentPlastic[side], -radius * 0.6, h + pole));
+  const pennant = new THREE.Shape([[0, 0], [1.25, 0.32], [0, 0.72]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const flag = new THREE.Group();
+  flag.add(mesh(new THREE.ExtrudeGeometry(pennant, { depth: 0.04, bevelEnabled: false }), teamPlastic[side]));
+  const badge = mesh(emblemGeometry(side), accentPlastic[side], 0.31, 0.35, 0.02);
+  badge.scale.set(0.42, 0.42, 0.07);
+  flag.add(badge);
+  flag.position.set(-radius * 0.6, h + pole - 0.86, 0);
+  flag.rotation.y = -Math.PI / 2 - 0.25;
+  g.add(flag);
+  return g;
+}
+
+/** The ammunition: a heavy puck with a raised rim and its side's badge. */
+function buildDisc(side: Side) {
+  const g = new THREE.Group();
+  const { radius: r, thickness } = WORLD.disc;
+  const h = thickness / 2;
+  const dish = h * 0.5;
+  const rim = r * 0.74;
+  const profile: [number, number][] = [
+    [0, -dish], [rim, -dish], [rim + 0.03, -h], [r - 0.04, -h], [r, -h + 0.04],
+    [r, h - 0.04], [r - 0.04, h], [rim + 0.03, h], [rim, dish], [0, dish],
+  ];
+  g.add(mesh(cached("disc", () => lathe(profile)), teamPlastic[side]));
+  const badge = mesh(emblemGeometry(side), accentPlastic[side]);
+  badge.scale.set(rim * 1.75, rim * 1.75, h * 1.7);
+  badge.rotation.x = Math.PI / 2;
+  g.add(badge);
   return g;
 }
 
@@ -89,11 +211,10 @@ function buildFigure(side: Side, leader: boolean) {
   add("tunic", () => tube(0.18, 0.36, 0.15), 0, 0.53, 0);
   add("head", () => new THREE.SphereGeometry(0.115, 20, 14), 0, h - 0.26, 0);
   if (leader) {
-    // A crown and cape for the leader; a brimmed helmet for the rest.
+    // A crown, cape and sword for the leader; a brimmed helmet and spear for the rest.
     add("crown", () => new THREE.CylinderGeometry(0.16, 0.12, 0.13, 7, 1, true), 0, h - 0.13, 0).material = crownPlastic(side);
     add("cape", () => box(0.05, 0.5, 0.36), -0.17, 0.45, 0).rotation.z = -0.15;
-    add("banner-pole", () => tube(0.025, 1.15), 0.08, 0.67, 0.25);
-    add("banner", () => box(0.03, 0.26, 0.36), 0.08, 1.1, 0.42);
+    add("sword", () => box(0.05, 0.62, 0.09), 0.16, 0.74, 0.22).rotation.z = -0.3;
   } else {
     add("brim", () => tube(0.17, 0.03), 0, h - 0.23, 0);
     add("helmet", () => new THREE.SphereGeometry(0.13, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0, h - 0.22, 0);
@@ -138,56 +259,72 @@ function addWheels(root: THREE.Group, r: number, x: number, z: number) {
     }
 }
 
+/** A low sled, so that a level shot skims straight on to the rug. */
 function buildCrossbow(side: Side): WeaponModel {
   const root = new THREE.Group();
-  const spec = WEAPONS.crossbow;
-  root.add(mesh(box(1, 0.18, 0.6), darkWood, 0, 0.3));
-  root.add(mesh(tube(0.16, 0.42, 0.11), iron, 0, 0.55));
-  addWheels(root, 0.2, 0.36, 0.38);
+  const { radius, thickness } = WORLD.disc;
+  const height = WEAPONS.crossbow.muzzleHeight;
 
+  // Everything that tilts hangs off a hinge near the back.
+  const hinge = 0.7;
+  const turntable = new THREE.Group();
   const stock = new THREE.Group();
-  stock.position.y = spec.muzzleHeight - 0.08;
-  stock.add(mesh(box(1.6, 0.14, 0.2), wood, -0.1));
-  const armLength = 0.85;
+  stock.position.set(-hinge, height, 0);
+  turntable.add(stock);
+  root.add(turntable);
+  for (const z of [-0.52, 0.52]) {
+    turntable.add(mesh(box(1.5, 0.12, 0.12), darkWood, -0.15, 0.2, z));
+    for (const x of [-0.7, 0.4]) {
+      const w = wheel(0.2);
+      w.position.set(x, 0.2, z * 1.22);
+      turntable.add(w);
+    }
+  }
+  turntable.add(mesh(box(0.12, 0.1, 1.2), darkWood, -hinge, 0.14));
+
+  const railY = -thickness / 2 - 0.05;
+  for (const z of [-0.22, 0.22]) stock.add(mesh(box(2, 0.1, 0.18), wood, 0.65, railY, z));
+  const armLength = 1;
+  const sweep = 0.35;
+  const front = 1.35;
   const tips = [-1, 1].map((dir) => {
-    const arm = mesh(box(0.13, 0.13, armLength), teamPlastic[side]);
-    const angle = dir * 0.32;
-    arm.rotation.y = -angle;
-    arm.position.set(0.55 - Math.sin(0.32) * (armLength / 2), 0.02, (dir * Math.cos(angle) * armLength) / 2);
+    const arm = mesh(box(0.17, 0.13, armLength), teamPlastic[side]);
+    arm.rotation.y = -dir * sweep;
+    arm.position.set(front - (Math.sin(sweep) * armLength) / 2, railY - 0.02, (dir * Math.cos(sweep) * armLength) / 2);
     stock.add(arm);
-    return new THREE.Vector3(0.55 - Math.sin(0.32) * armLength, 0.1, dir * Math.cos(angle) * armLength);
+    const tip = new THREE.Vector3(front - Math.sin(sweep) * armLength, 0, dir * Math.cos(sweep) * armLength);
+    stock.add(mesh(cached("post", () => tube(0.06, 0.3)), iron, tip.x, -0.04, tip.z));
+    return tip;
   });
   const strings = tips.map(() => {
-    const s = mesh(tube(0.018, 1), cord);
+    const s = mesh(tube(0.025, 1), cord);
     stock.add(s);
     return s;
   });
-  const bolt = buildBolt(spec.shot.radius, spec.shot.length, side);
-  bolt.rotation.z = -Math.PI / 2;
-  stock.add(bolt);
-  root.add(stock);
+  const disc = buildDisc(side);
+  stock.add(disc);
 
   const up = new THREE.Vector3(0, 1, 0);
   return {
     root,
     pose(turn, tilt, pull, loaded) {
-      stock.rotation.set(0, -turn * deg, tilt * deg, "YXZ");
-      const nock = new THREE.Vector3(0.2 - pull * 0.85, 0.12, 0);
+      turntable.rotation.y = -turn * deg;
+      stock.rotation.z = tilt * deg;
+      const nock = new THREE.Vector3(0.85 - pull * 0.85, 0, 0);
       tips.forEach((tip, i) => {
         const span = nock.clone().sub(tip);
         strings[i].position.copy(tip).addScaledVector(span, 0.5);
         strings[i].scale.y = span.length();
         strings[i].quaternion.setFromUnitVectors(up, span.normalize());
       });
-      bolt.visible = loaded;
-      bolt.position.set(nock.x + spec.shot.length / 2, 0.17, 0);
+      disc.visible = loaded;
+      disc.position.set(nock.x + radius, 0, 0);
     },
   };
 }
 
 function buildCatapult(side: Side): WeaponModel {
   const root = new THREE.Group();
-  const spec = WEAPONS.catapult;
   const frame = new THREE.Group();
   root.add(frame);
   for (const z of [-0.36, 0.36]) {
@@ -204,10 +341,14 @@ function buildCatapult(side: Side): WeaponModel {
   arm.position.set(-0.05, 0.42, 0);
   const reach = 1.55;
   arm.add(mesh(box(0.13, reach, 0.15), wood, 0, reach / 2));
-  arm.add(mesh(cached("cup", () => tube(0.25, 0.16, 0.38)), teamPlastic[side], -0.12, reach));
-  const boulder = mesh(new THREE.IcosahedronGeometry(spec.shot.radius * 0.85, 2), boulderPlastic, -0.32, reach);
-  arm.children[1].rotation.z = Math.PI / 2;
-  arm.add(boulder);
+  // A tray that the disc rests in, face on to the throw.
+  const { radius, thickness } = WORLD.disc;
+  arm.add(mesh(box(0.08, radius * 1.5, radius * 1.5), teamPlastic[side], -0.08, reach));
+  arm.add(mesh(box(0.34, 0.1, radius * 1.3), teamPlastic[side], -0.2, reach - radius - 0.06));
+  const disc = buildDisc(side);
+  disc.rotation.z = Math.PI / 2;
+  disc.position.set(-0.13 - thickness / 2, reach, 0);
+  arm.add(disc);
   frame.add(arm);
 
   return {
@@ -215,7 +356,7 @@ function buildCatapult(side: Side): WeaponModel {
     pose(turn, _tilt, pull, loaded) {
       frame.rotation.y = -turn * deg;
       arm.rotation.z = loaded ? 0.35 + pull * 0.95 : 0;
-      boulder.visible = loaded;
+      disc.visible = loaded;
     },
   };
 }

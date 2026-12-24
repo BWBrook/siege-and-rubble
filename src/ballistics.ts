@@ -27,6 +27,13 @@ export function clampAim(weapon: WeaponId, aim: Aim): Aim {
   };
 }
 
+/** A weapon starts out pointing at the middle of the enemy's front wall. */
+export function startingAim(weapon: WeaponId): Aim {
+  const { forward, across, tilt } = WEAPONS[weapon];
+  const turn = (Math.atan2(-across, WORLD.fortDistance * 2 - forward) * 180) / Math.PI;
+  return { turn, tilt: tilt.start, pull: 0 };
+}
+
 /** Where a shot starts and how fast it is going. */
 export function launch(side: Side, weapon: WeaponId, aim: Aim): { position: Vec; velocity: Vec } {
   const spec = WEAPONS[weapon];
@@ -45,16 +52,37 @@ export function launch(side: Side, weapon: WeaponId, aim: Aim): { position: Vec;
   };
 }
 
-/** The flight path to the ground, one point per physics step. */
+/**
+ * The path over open ground, one point per physics step. A tumbling disc is
+ * followed until it lands. A flat one skips and skids on, as far as the enemy's
+ * front wall or until it stops.
+ */
 export function flightPath(side: Side, weapon: WeaponId, aim: Aim): Vec[] {
   const { position: p, velocity: v } = launch(side, weapon, aim);
+  const { thickness, friction, bounce } = WORLD.disc;
+  const flat = WEAPONS[weapon].flight === "flat";
+  const floor = flat ? thickness / 2 : 0;
   const path = [{ ...p }];
-  while (p.y > 0 && path.length < 600) {
+  while (path.length < 600) {
     v.y -= WORLD.gravity * STEP;
+    if (p.y + v.y * STEP < floor) {
+      if (!flat) break;
+      const landing = -v.y;
+      v.y = landing > 1 ? landing * bounce : 0;
+      p.y = floor;
+      // Friction takes its share of however hard the floor pushed back.
+      const speed = Math.hypot(v.x, v.z);
+      const left = Math.max(0, speed - friction * (landing + v.y)) / speed;
+      v.x *= left;
+      v.z *= left;
+      if (left === 0) break;
+    } else {
+      p.y += v.y * STEP;
+    }
     p.x += v.x * STEP;
-    p.y += v.y * STEP;
     p.z += v.z * STEP;
     path.push({ ...p });
+    if (flat && -sideSign(side) * p.x > WORLD.fortDistance) break;
   }
   return path;
 }

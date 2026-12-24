@@ -1,5 +1,5 @@
-import { clampAim, STEP, type Aim } from "./ballistics";
-import { RULES, WEAPONS, type Side, type WeaponId } from "./config";
+import { clampAim, startingAim, STEP, type Aim } from "./ballistics";
+import { RULES, type Side, type WeaponId } from "./config";
 import { Sim, type Piece } from "./sim";
 
 export type Phase = "aiming" | "flying" | "over";
@@ -26,8 +26,7 @@ export class Match {
 
   constructor(first: Side = 0) {
     this.turn = first;
-    const fresh = (id: WeaponId): Aim => ({ turn: 0, tilt: WEAPONS[id].tilt.start, pull: 0 });
-    this.aims = [0, 1].map(() => ({ crossbow: fresh("crossbow"), catapult: fresh("catapult") }));
+    this.aims = [0, 1].map(() => ({ crossbow: startingAim("crossbow"), catapult: startingAim("catapult") }));
   }
 
   get weapon() {

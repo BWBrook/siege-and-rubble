@@ -1,9 +1,9 @@
 # Siege and Rubble
 
 A 3D tabletop siege game for two players on one computer, in the style of a
-1980s plastic miniatures set. Take turns to fire a toy crossbow or catapult
-across the living-room rug, break the other fort's walls and knock over its
-figures. The last side with anyone standing wins.
+1980s plastic miniatures set. Take turns to skid discs across the living-room
+rug from a crossbow, or lob them from a catapult, to bring down the other fort
+and knock over its figures. The last side with anyone standing wins.
 
 ## Play
 
@@ -24,7 +24,7 @@ you can open by double-clicking it.
 
 | Action | Mouse | Keyboard |
 | --- | --- | --- |
-| Pull back and fire | Drag down, then let go | Hold Space, then let go |
+| Pull back and fire | Drag down from anywhere, then let go | Hold Space, then let go |
 | Turn | Drag sideways | Left and right arrows |
 | Tilt | Wheel or slider | Up and down arrows |
 | Choose a weapon | Buttons | 1 crossbow, 2 catapult |
@@ -46,8 +46,9 @@ a line to `FORT`, or make the game harder by setting `aimGuide` to `0`.
 | File | Job |
 | --- | --- |
 | `src/config.ts` | Everything you are likely to want to change |
-| `src/layout.ts` | Turns a fort description into bricks, drums and figures |
+| `src/layout.ts` | Turns a fort description into blocks, tower drums and figures |
 | `src/ballistics.ts` | Launch speed and the aiming guide |
+| `src/drag.ts` | Turns a mouse drag into turn and pull |
 | `src/sim.ts` | The physical world, using [Rapier](https://rapier.rs) |
 | `src/match.ts` | Turns and the win rule |
 | `src/view.ts`, `models.ts`, `room.ts` | Drawing, using [Three.js](https://threejs.org) |
