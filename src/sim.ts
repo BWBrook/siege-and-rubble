@@ -19,6 +19,7 @@ export interface Piece {
   last: { p: Vec; q: Quat };
 }
 export interface Figure extends Piece {
+  leader: boolean;
   /** Out for the rest of the game, even if a later shot stands it up again. */
   out: boolean;
 }
@@ -38,6 +39,10 @@ const groups = (member: number, filter: number) => ((member << 16) | filter) >>>
 export class Sim {
   readonly pieces: Piece[] = [];
   readonly figures: Figure[] = [];
+  /** Where each side's treasure lies, as a square on the floor. */
+  readonly treasures: { x: number; z: number; size: number }[];
+  /** The side whose shot has landed on the enemy's treasure. */
+  treasureTakenBy: Side | null = null;
   /** Hardest knock the latest shot took during the last step. */
   impact = 0;
   private readonly world: RAPIER.World;
@@ -54,6 +59,8 @@ export class Sim {
     this.floor = this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(60, 1, 60).setTranslation(0, -1, 0).setFriction(0.9),
     );
+    const { forward, across, size } = fort.treasure;
+    this.treasures = ([0, 1] as Side[]).map((side) => ({ ...toWorld(side, forward, across), size }));
     for (const side of [0, 1] as Side[]) {
       this.buildFort(side, fort);
       this.buildWeapons(side);
@@ -81,9 +88,9 @@ export class Sim {
       const piece = this.addPiece(side, item.shape, desc);
       if (item.shape.kind === "figure") {
         this.addFigureColliders(piece.body);
-        this.figures.push(Object.assign(piece, { out: false }));
+        this.figures.push(Object.assign(piece, { leader: item.shape.leader, out: false }));
       } else {
-        const { density, friction } = WORLD.block;
+        const { density, friction } = item.shape.kind === "block" ? WORLD.block : WORLD.tower;
         for (const collider of stoneColliders(item.shape)) {
           this.world.createCollider(collider.setDensity(density).setFriction(friction), piece.body);
         }
@@ -153,15 +160,29 @@ export class Sim {
     const after = shot.body.linvel();
     const kick = Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z);
     if (kick > 0.8) this.impact = kick;
-    if (shot.hasHit) return;
     this.world.contactPairsWith(shot.collider, (other) => {
+      const isFloor = other.handle === this.floor.handle;
+      if (isFloor) this.checkTreasure(shot);
+      if (shot.hasHit) return;
       // Damping stops a disc rolling for ever on its edge. It waits for the first
       // contact so that flight and skidding match the aiming guide.
       shot.body.setAngularDamping(3);
-      if (other.handle === this.floor.handle) return;
+      if (isFloor) return;
       shot.hasHit = true;
       shot.body.setLinearDamping(0.8);
     });
+  }
+
+  /** Called while the shot is touching the floor. */
+  private checkTreasure({ side, body }: Shot) {
+    if (this.treasureTakenBy !== null) return;
+    const { x, z, size } = this.treasures[1 - side];
+    const p = body.translation();
+    if (Math.max(Math.abs(p.x - x), Math.abs(p.z - z)) > size / 2) return;
+    this.treasureTakenBy = side;
+    // The treasure holds on to the disc, so that everyone can see it there.
+    body.setLinearDamping(12);
+    body.setAngularDamping(12);
   }
 
   /** Whether a figure is lying down, or leaning too far to count as standing. */

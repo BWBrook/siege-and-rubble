@@ -112,6 +112,25 @@ export function buildPiece(piece: Piece, index: number): THREE.Object3D {
   }
 }
 
+/**
+ * Flat colour that shows only where something else is in front, so that whatever
+ * wears it can be seen through walls and rubble. See the drawing order below.
+ */
+const behindWalls = (color: string) =>
+  new THREE.MeshBasicMaterial({ color, depthFunc: THREE.GreaterDepth, depthWrite: false, fog: false });
+const hiddenTeam = TEAMS.map((t) => behindWalls(t.hidden));
+
+// Walls draw first, then the see-through outlines, then figures and treasure,
+// which cover their own outlines wherever they are in plain view.
+const OUTLINE_ORDER = 1;
+const SUBJECT_ORDER = 2;
+
+/** Show or hide the outline of a figure behind walls, and the pointer above it. */
+export function setFindable(figure: THREE.Object3D, outline: boolean, pointer: boolean) {
+  figure.userData.outline.visible = outline;
+  figure.userData.pointer.visible = pointer;
+}
+
 const ghosts = new Map<THREE.Material, THREE.Material>();
 
 /** Make a piece see-through, or solid again. */
@@ -223,6 +242,22 @@ function buildFigure(side: Side, leader: boolean) {
     const shield = add("shield", () => tube(0.18, 0.05), 0.16, 0.5, -0.12);
     shield.rotation.z = Math.PI / 2;
   }
+
+  const outline = new THREE.Group();
+  for (const part of [...g.children] as THREE.Mesh[]) {
+    part.renderOrder = SUBJECT_ORDER;
+    const hidden = new THREE.Mesh(part.geometry, hiddenTeam[side]);
+    hidden.position.copy(part.position);
+    hidden.rotation.copy(part.rotation);
+    hidden.renderOrder = OUTLINE_ORDER;
+    outline.add(hidden);
+  }
+  const pointer = new THREE.Mesh(cached("pointer", () => new THREE.ConeGeometry(0.28, 0.5, 4).rotateX(Math.PI)), pointerMaterial);
+  pointer.position.y = h + 0.75;
+  pointer.renderOrder = SUBJECT_ORDER;
+  g.add(outline, pointer);
+  g.userData = { outline, pointer };
+  setFindable(g, false, false);
   return g;
 }
 const crownPlastic = (side: Side) => {
@@ -230,6 +265,53 @@ const crownPlastic = (side: Side) => {
   m.side = THREE.DoubleSide;
   return m;
 };
+
+const pointerMaterial = new THREE.MeshBasicMaterial({ color: "#ffffff", depthTest: false, fog: false });
+
+/** The gold square under a tower. Its outline shows while it is still covered. */
+export function buildTreasure(size: number) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#ffc928";
+  g.fillRect(0, 0, 256, 256);
+  g.fillStyle = "#7a2348";
+  g.fillRect(18, 18, 220, 220);
+  // A heap of coins, back row first.
+  for (const [row, count] of [2, 3, 4].entries()) {
+    for (let i = 0; i < count; i++) {
+      const x = 128 + (i - (count - 1) / 2) * 48;
+      const y = 82 + row * 44;
+      g.beginPath();
+      g.arc(x, y, 27, 0, Math.PI * 2);
+      g.fillStyle = "#ffd95a";
+      g.fill();
+      g.lineWidth = 6;
+      g.strokeStyle = "#c98a00";
+      g.stroke();
+      g.fillStyle = "#c98a00";
+      g.fillRect(x - 4, y - 12, 8, 24);
+    }
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const square = new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2);
+  const face = new THREE.Mesh(square, new THREE.MeshStandardMaterial({ map, roughness: 0.5, emissive: "#ffc928", emissiveIntensity: 0.12 }));
+  face.receiveShadow = true;
+  face.renderOrder = SUBJECT_ORDER;
+  const half = size / 2;
+  const frame = new THREE.Shape([[-half, -half], [half, -half], [half, half], [-half, half]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const inner = half - 0.13;
+  frame.holes.push(new THREE.Path([[-inner, -inner], [-inner, inner], [inner, inner], [inner, -inner]].map(([x, y]) => new THREE.Vector2(x, y))));
+  const outline = new THREE.Mesh(new THREE.ShapeGeometry(frame).rotateX(-Math.PI / 2), behindWalls("#ffc928"));
+  outline.renderOrder = OUTLINE_ORDER;
+  const group = new THREE.Group();
+  group.add(face, outline);
+  group.position.y = 0.015;
+  group.userData.outline = outline;
+  return group;
+}
 
 /** A weapon model that can be posed to match the player's aim. */
 export interface WeaponModel {

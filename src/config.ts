@@ -39,6 +39,8 @@ export interface FortSpec {
   walls: WallSpec[];
   towers: TowerSpec[];
   figures: FigureSpec[];
+  /** A gold square on the rug. Size is the length of its sides. */
+  treasure: { forward: number; across: number; size: number };
 }
 export interface WeaponSpec {
   name: string;
@@ -56,9 +58,10 @@ export interface WeaponSpec {
 
 export type Emblem = "sun" | "wave";
 
-export const TEAMS: { name: string; color: string; accent: string; stone: string; emblem: Emblem }[] = [
-  { name: "Amber", color: "#f2a516", accent: "#7a2348", stone: "#d8c9a8", emblem: "sun" },
-  { name: "Cobalt", color: "#2c5fd6", accent: "#f4f1e6", stone: "#8f9bab", emblem: "wave" },
+/** `hidden` is the colour of a figure's outline when something is in front of it. */
+export const TEAMS: { name: string; color: string; accent: string; stone: string; hidden: string; emblem: Emblem }[] = [
+  { name: "Amber", color: "#f2a516", accent: "#7a2348", stone: "#d8c9a8", hidden: "#ff7a1a", emblem: "sun" },
+  { name: "Cobalt", color: "#2c5fd6", accent: "#f4f1e6", stone: "#8f9bab", hidden: "#1fd3ff", emblem: "wave" },
 ];
 
 export const FORT: FortSpec = {
@@ -78,6 +81,7 @@ export const FORT: FortSpec = {
     { forward: -2, across: -2.6 },
     { forward: -2, across: 2.6 },
   ],
+  treasure: { forward: -3, across: 0, size: 2 },
 };
 
 export const WEAPONS: Record<WeaponId, WeaponSpec> = {
@@ -102,8 +106,13 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
 };
 
 export const RULES = {
+  /**
+   * What each side earns. A disc on the enemy's treasure also ends the game, and
+   * the higher total wins, so the bonus is worth less than a good lead.
+   */
+  points: { soldier: 10, leader: 20, treasure: 30 },
   /** How far a figure can lean before it counts as knocked over, in degrees. */
-  downAngle: 50,
+  downAngle: 35,
   /** Furthest a weapon turns to either side, in degrees. */
   maxTurn: 32,
   /** Share of the flight path shown while aiming. 0 hides it, 1 shows it all. */
@@ -118,6 +127,8 @@ export const WORLD = {
   fortDistance: 9,
   /** A whole wall block. Its studs fit the channel under the block above. */
   block: { length: 2, height: 1, depth: 1, stud: 0.4, studHeight: 0.2, density: 0.45, friction: 0.55 },
+  /** Heavy enough that it takes a few good hits to clear one off its treasure. */
+  tower: { density: 1, friction: 0.55 },
   /** The ammunition both weapons fire. Low friction lets it skid. */
   disc: { radius: 0.5, thickness: 0.24, density: 14, friction: 0.12, bounce: 0.35 },
   figure: { height: 1.05, baseRadius: 0.27, density: 0.7 },

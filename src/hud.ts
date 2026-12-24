@@ -1,4 +1,4 @@
-import { TEAMS, WEAPONS, type Side, type WeaponId } from "./config";
+import { RULES, TEAMS, WEAPONS, type Side, type WeaponId } from "./config";
 import type { Match, ShotResult } from "./match";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,7 +10,8 @@ const LEADER =
 export interface HudActions {
   start(): void;
   chooseWeapon(id: WeaponId): void;
-  tilt(degrees: number): void;
+  /** Change the aim by a few degrees. */
+  nudge(turn: number, tilt: number): void;
   look(): void;
   sound(): void;
 }
@@ -18,7 +19,7 @@ export interface HudActions {
 /** The controls and messages laid over the scene. */
 export class Hud {
   private readonly weaponButtons = {} as Record<WeaponId, HTMLButtonElement>;
-  private readonly tilt = $<HTMLInputElement>("tilt");
+  readonly power = $("power");
   private readonly panel = $<HTMLDialogElement>("panel");
   private standing = ["", ""];
 
@@ -34,7 +35,14 @@ export class Hud {
       this.weaponButtons[id] = button;
       $("weapons").append(button);
     }
-    this.tilt.oninput = () => actions.tilt(this.tilt.valueAsNumber);
+    for (const button of document.querySelectorAll<HTMLButtonElement>(".step button")) {
+      const { turn = "0", tilt = "0" } = button.dataset;
+      repeatWhileHeld(button, () => actions.nudge(Number(turn), Number(tilt)));
+    }
+    const { soldier, leader, treasure } = RULES.points;
+    $("scoring").textContent =
+      `Each soldier you knock over scores ${soldier} and the leader ${leader}. The enemy's treasure is under their tower: ` +
+      `land a disc on the gold square to score ${treasure} and end the game. The higher total wins.`;
     $("look").onclick = actions.look;
     $("sound").onclick = actions.sound;
     // Closing the panel starts the game, whether by the button or by Escape.
@@ -47,8 +55,13 @@ export class Hud {
     return this.panel.open;
   }
 
+  /** How far the power handle can move, in pixels. */
+  get travel() {
+    return $("track").clientHeight - $("handle").offsetHeight;
+  }
+
   begin() {
-    $("top").hidden = $("controls").hidden = false;
+    $("top").hidden = $("dock").hidden = false;
   }
 
   update(match: Match, looking: boolean, soundOn: boolean) {
@@ -59,13 +72,15 @@ export class Hud {
     for (const id of Object.keys(this.weaponButtons) as WeaponId[]) {
       this.weaponButtons[id].setAttribute("aria-pressed", String(id === weapon));
     }
-    const { min, max } = WEAPONS[weapon].tilt;
-    this.tilt.min = String(min);
-    this.tilt.max = String(max);
-    this.tilt.value = String(aim.tilt);
-    $("tilt-value").textContent = `${aim.tilt.toFixed(1)}°`;
+    this.power.classList.toggle("waiting", !aiming);
+    this.power.style.setProperty("--pull", String(aim.pull));
+    $("turn-value").textContent = degrees(aim.turn);
+    $("tilt-value").textContent = degrees(aim.tilt);
     $("pull-value").textContent = `${Math.round(aim.pull * 100)}%`;
-    ($("pull").firstElementChild as HTMLElement).style.transform = `scaleX(${aim.pull})`;
+    // A mark on the track shows how hard this weapon was last fired.
+    const last = aiming ? match.lastPull : undefined;
+    $("last-pull").hidden = last === undefined;
+    $("last-pull").style.setProperty("--at", String(last ?? 0));
     $("look").setAttribute("aria-pressed", String(looking));
     $("look").textContent = looking ? "Back to weapon" : "Look at enemy fort";
     $("sound").setAttribute("aria-pressed", String(soundOn));
@@ -76,20 +91,19 @@ export class Hud {
   private updateRosters(match: Match) {
     for (const side of [0, 1] as Side[]) {
       const figures = match.sim.figures.filter((f) => f.side === side);
-      const state = figures.map((f) => (match.sim.isDown(f) ? "x" : "o")).join("");
+      const points = match.points(side);
+      const state = `${figures.map((f) => (match.sim.isDown(f) ? "x" : "o")).join("")} ${points}`;
       if (state === this.standing[side]) continue;
       this.standing[side] = state;
       const box = $(`roster-${side}`);
       if (box.querySelectorAll("li").length !== figures.length) {
-        const icons = figures.map((f) => {
-          const leader = f.shape.kind === "figure" && f.shape.leader;
-          return `<li>${leader ? LEADER : FIGURE}</li>`;
-        });
-        box.innerHTML = `<h2></h2><ol>${icons.join("")}</ol>`;
-        box.querySelector("h2")!.textContent = TEAMS[side].name;
+        const icons = figures.map((f) => `<li>${f.leader ? LEADER : FIGURE}</li>`);
+        box.innerHTML = `<h2><span></span><output></output></h2><ol>${icons.join("")}</ol>`;
+        box.querySelector("span")!.textContent = TEAMS[side].name;
       }
+      box.querySelector("output")!.textContent = String(points);
       box.querySelectorAll("li").forEach((li, i) => li.classList.toggle("down", state[i] === "x"));
-      box.setAttribute("aria-label", `${TEAMS[side].name}: ${match.sim.standing(side)} of ${figures.length} standing`);
+      box.setAttribute("aria-label", `${TEAMS[side].name}: ${points} points, ${match.sim.standing(side)} of ${figures.length} standing`);
     }
   }
 
@@ -98,39 +112,83 @@ export class Hud {
     this.status(match.lastShot ? `${describe(match.lastShot)} ${next}` : next);
   }
 
-  /** Shown after a click that pulled nothing back. */
+  /** Shown after a tap on the power handle that pulled nothing back. */
   explainPull(match: Match) {
-    this.status(`${TEAMS[match.turn].name} to fire. Drag down to pull back, then let go.`);
+    this.status(`${TEAMS[match.turn].name} to fire. Pull the power handle down, then let go.`);
   }
 
   status(text: string) {
     $("status").textContent = text;
   }
 
+  announceTreasure(match: Match) {
+    this.status(`${TEAMS[match.turn].name} landed on the treasure!`);
+  }
+
   showResult(match: Match) {
     this.status("");
     const { winner } = match;
+    const { treasureTakenBy, figures } = match.sim;
     $("how").hidden = true;
-    $("panel-text").hidden = false;
-    $("panel-title").textContent = winner === null ? "Nobody left standing" : `${TEAMS[winner].name} wins`;
-    const shots = `${match.shotsFired} ${match.shotsFired === 1 ? "shot" : "shots"}`;
-    const left = winner === null ? 0 : match.sim.standing(winner);
-    $("panel-text").textContent =
-      winner === null
-        ? `Both forts fell on the last of ${shots}. Call it a draw.`
-        : `It took ${shots}, with ${left} ${left === 1 ? "figure" : "figures"} still on their feet.`;
+    $("tally").hidden = false;
+    $("panel-title").textContent = winner === null ? "It's a draw" : `${TEAMS[winner].name} wins`;
+    const loser = match.sim.standing(0) ? 1 : 0;
+    const ending =
+      treasureTakenBy === null
+        ? `${TEAMS[loser].name} had nobody left standing`
+        : `${TEAMS[treasureTakenBy].name} landed on the treasure`;
+    $("panel-text").textContent = `${ending} on shot ${match.shotsFired}.`;
+
+    const { points } = RULES;
+    const count = (side: number, leader: boolean) =>
+      figures.filter((f) => f.side !== side && f.leader === leader && match.sim.isDown(f)).length;
+    const sides = [0, 1] as Side[];
+    const rows: [string, number[]][] = [
+      ["Soldiers", sides.map((s) => count(s, false) * points.soldier)],
+      ["Leader", sides.map((s) => count(s, true) * points.leader)],
+      ["Treasure", sides.map((s) => (treasureTakenBy === s ? points.treasure : 0))],
+      ["Total", sides.map((s) => match.points(s))],
+    ];
+    const table = $("tally").querySelector("table")!;
+    table.querySelectorAll("thead th").forEach((th, side) => (th.textContent = TEAMS[side].name));
+    table.tBodies[0].innerHTML = rows
+      .map(([name, scores]) => `<tr><th scope="row">${name}</th>${scores.map((n) => `<td>${n}</td>`).join("")}</tr>`)
+      .join("");
     $("start").textContent = "Play again";
     this.panel.showModal();
   }
 }
 
-function describe({ shooter, fell }: ShotResult) {
-  const parts = ([0, 1] as Side[])
-    .filter((side) => fell[side])
-    .map((side) => {
-      const count = `${fell[side]} ${side === shooter ? "of their own" : TEAMS[side].name}`;
-      return `${count} ${fell[side] === 1 ? "figure" : "figures"}`;
-    });
+const degrees = (value: number) => `${(Math.abs(value) < 0.05 ? 0 : value).toFixed(1)}°`;
+
+/** Act once on a tap or key press, and keep going while the button is held. */
+function repeatWhileHeld(button: HTMLButtonElement, act: () => void) {
+  let timer = 0;
+  let repeated = false;
+  const stop = () => clearInterval(timer);
+  button.addEventListener("pointerdown", () => {
+    repeated = false;
+    stop();
+    const started = performance.now();
+    timer = window.setInterval(() => {
+      if (performance.now() - started < 350) return;
+      repeated = true;
+      act();
+    }, 70);
+  });
+  for (const type of ["pointerup", "pointerleave", "pointercancel"]) button.addEventListener(type, stop);
+  button.addEventListener("click", () => {
+    if (!repeated) act();
+    repeated = false;
+  });
+}
+
+function describe({ shooter, fell, gained }: ShotResult) {
+  const other = (1 - shooter) as Side;
   const name = TEAMS[shooter].name;
-  return parts.length ? `${name} knocked over ${parts.join(" and ")}.` : `${name} knocked nobody over.`;
+  const figures = (n: number) => `${n} ${n === 1 ? "figure" : "figures"}`;
+  const parts = [];
+  if (fell[other]) parts.push(`${name} knocked over ${figures(fell[other])} for ${gained[shooter]} points.`);
+  if (fell[shooter]) parts.push(`${name} lost ${figures(fell[shooter])} of their own, giving ${TEAMS[other].name} ${gained[other]}.`);
+  return parts.join(" ") || `${name} knocked nobody over.`;
 }

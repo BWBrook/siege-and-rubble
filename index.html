@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <title>Siege and Rubble</title>
-    <meta name="claude:search" content="A two-player 3D tabletop siege game on a living-room rug. Players take turns pulling back a toy crossbow or catapult to send plastic discs into the other fort's chunky block walls and knock over its plastic figures. Amber plays Cobalt on one computer." />
+    <meta name="claude:search" content="A two-player 3D tabletop siege game on a living-room rug. Players take turns aiming a toy crossbow or catapult to send plastic discs into the other fort's chunky block walls, scoring for each figure knocked over. Landing a disc on the treasure under the enemy tower ends the game. Amber plays Cobalt on one computer." />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
   </head>
   <body>
-    <canvas id="scene" aria-label="The battlefield. Drag down to pull back your weapon and let go to fire."></canvas>
+    <canvas id="scene" aria-label="The battlefield. Drag to aim your weapon."></canvas>
 
     <header id="top" hidden>
       <section class="roster" id="roster-0"></section>
@@ -15,36 +15,47 @@
       <section class="roster" id="roster-1"></section>
     </header>
 
-    <section id="controls" aria-label="Weapon controls" hidden>
-      <div id="weapons" role="group" aria-label="Weapon"></div>
-      <label class="dial">
-        <span>Tilt <output id="tilt-value"></output></span>
-        <input id="tilt" type="range" step="0.5" />
-      </label>
-      <div class="dial">
-        <span>Pull <output id="pull-value"></output></span>
-        <div id="pull"><i></i></div>
+    <div id="dock" hidden>
+      <div id="power" role="img" aria-label="Power handle. Pull down and let go to fire, or hold and release Space.">
+        <span>Power</span>
+        <output id="pull-value"></output>
+        <div id="track"><i id="last-pull"></i><b id="handle"></b></div>
       </div>
-      <div class="extras">
-        <button id="look" type="button" aria-pressed="false">Look at enemy fort</button>
-        <button id="sound" type="button" aria-pressed="true">Sound on</button>
-      </div>
-      <p id="hint">Drag down anywhere to pull back, drag sideways to turn, let go to fire.</p>
-    </section>
+      <section id="controls" aria-label="Weapon controls">
+        <div id="weapons" role="group" aria-label="Weapon"></div>
+        <div class="step" role="group" aria-label="Turn">
+          <button type="button" data-turn="-0.5" aria-label="Turn left"><svg viewBox="0 0 20 20"><path d="M13 3 6 10l7 7" /></svg></button>
+          <span>Turn<output id="turn-value"></output></span>
+          <button type="button" data-turn="0.5" aria-label="Turn right"><svg viewBox="0 0 20 20"><path d="m7 3 7 7-7 7" /></svg></button>
+        </div>
+        <div class="step" role="group" aria-label="Tilt">
+          <button type="button" data-tilt="-0.5" aria-label="Tilt down"><svg viewBox="0 0 20 20"><path d="m3 7 7 7 7-7" /></svg></button>
+          <span>Tilt<output id="tilt-value"></output></span>
+          <button type="button" data-tilt="0.5" aria-label="Tilt up"><svg viewBox="0 0 20 20"><path d="m3 13 7-7 7 7" /></svg></button>
+        </div>
+        <div class="extras">
+          <button id="look" type="button" aria-pressed="false">Look at enemy fort</button>
+          <button id="sound" type="button" aria-pressed="true">Sound on</button>
+        </div>
+      </section>
+    </div>
 
     <dialog id="panel">
       <h1 id="panel-title">Siege and Rubble</h1>
       <div id="how">
-        <p>Two players, one computer. Take turns to fire, and knock over all of the other side's figures to win.</p>
-        <ul>
-          <li><b>Pull back:</b> drag down anywhere on the scene. Let go to fire.</li>
-          <li><b>Turn:</b> drag sideways as you pull. Move back up to the start to cancel.</li>
-          <li><b>Tilt:</b> use the slider or the mouse wheel.</li>
-          <li><b>Crossbow</b> skims a disc along the rug into the wall, or skips it higher if you tilt up. <b>Catapult</b> lobs one over the top.</li>
-        </ul>
-        <p class="keys">On the keyboard: arrows aim, hold Space to pull and release it to fire, 1 and 2 choose a weapon, V looks at the enemy fort.</p>
+        <p>Two players take turns to fire at each other's fort.</p>
+        <ol>
+          <li><b>Aim:</b> drag on the scene to turn and tilt. The arrow buttons make fine changes.</li>
+          <li><b>Fire:</b> pull the power handle down and let go. Push it back up to cancel.</li>
+        </ol>
+        <p>The <b>crossbow</b> skims a disc along the rug, or higher if you tilt up. The <b>catapult</b> lobs one over the wall.</p>
+        <p id="scoring"></p>
+        <p class="keys">On a keyboard: arrows aim, hold Space to pull and release it to fire, 1 and 2 choose a weapon, V looks at the enemy fort.</p>
       </div>
-      <p id="panel-text" hidden></p>
+      <div id="tally" hidden>
+        <p id="panel-text"></p>
+        <table><thead><tr><td></td><th scope="col"></th><th scope="col"></th></tr></thead><tbody></tbody></table>
+      </div>
       <button id="start" type="button">Start game</button>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
