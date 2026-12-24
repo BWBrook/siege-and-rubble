@@ -98,6 +98,11 @@ export class Hud {
     this.status(match.lastShot ? `${describe(match.lastShot)} ${next}` : next);
   }
 
+  /** Shown after a click that pulled nothing back. */
+  explainPull(match: Match) {
+    this.status(`${TEAMS[match.turn].name} to fire. Drag down to pull back, then let go.`);
+  }
+
   status(text: string) {
     $("status").textContent = text;
   }

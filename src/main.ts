@@ -1,15 +1,15 @@
 import "./style.css";
 import { clamp, STEP } from "./ballistics";
 import type { Side, WeaponId } from "./config";
+import { Drag } from "./drag";
 import { Hud } from "./hud";
 import { Match } from "./match";
 import { Sim } from "./sim";
 import { Sound } from "./sound";
 import { View } from "./view";
 
-const FULL_PULL_PX = 260;
-const TURN_PER_PX = 0.07;
 const CANCEL_PULL = 0.05; // letting go below this puts the shot back
+const SCROLL_PER_NOTCH = 20; // pixels of scrolling for half a degree of tilt
 const KEY_PULL_TIME = 1.6; // seconds of holding Space for a full pull
 
 await Sim.load();
@@ -20,7 +20,7 @@ const sound = new Sound();
 let match = new Match();
 let played = 0;
 let looking = false;
-let drag: { id: number; x: number; y: number; turn: number } | null = null;
+let drag: Drag | null = null;
 const held = new Set<string>();
 
 const hud = new Hud({
@@ -63,50 +63,81 @@ function release() {
   hud.status("");
 }
 
-function cancelPull() {
+function endDrag() {
   drag = null;
-  held.clear();
   canvas.classList.remove("pulling");
+}
+
+function cancelPull() {
+  endDrag();
+  held.clear();
   match.setAim({ pull: 0 });
 }
 
+function applyDrag() {
+  if (drag && canAim()) match.setAim(drag.aimFrom(match.aim.turn));
+}
+
+function letGo() {
+  if (!drag) return;
+  applyDrag();
+  const { pulled } = drag;
+  endDrag();
+  if (!canAim()) return;
+  if (pulled) release();
+  else hud.explainPull(match);
+}
+
+// A press counts even while the last shot is settling. The pull then takes hold
+// as soon as the turn starts.
 canvas.addEventListener("pointerdown", (e) => {
-  if (!canAim() || drag || e.button !== 0) return;
+  if (hud.panelOpen || drag || e.button !== 0) return;
   sound.wake();
   held.delete(" ");
-  looking = false;
+  if (canAim()) looking = false;
   canvas.setPointerCapture(e.pointerId);
   canvas.classList.add("pulling");
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, turn: match.aim.turn };
+  drag = new Drag(e.pointerId, e.clientX, e.clientY, innerHeight);
 });
-canvas.addEventListener("pointermove", (e) => {
-  if (drag?.id !== e.pointerId) return;
-  match.setAim({
-    turn: drag.turn + (e.clientX - drag.x) * TURN_PER_PX,
-    pull: (e.clientY - drag.y) / FULL_PULL_PX,
-  });
+// These listen on the window, so that a pull carries on over the controls.
+addEventListener("pointermove", (e) => {
+  if (drag?.pointerId !== e.pointerId) return;
+  // No button is down, so the release happened somewhere we could not see it.
+  if (e.pointerType === "mouse" && !(e.buttons & 1)) return letGo();
+  drag.moveTo(e.clientX, e.clientY);
 });
-canvas.addEventListener("pointerup", (e) => {
-  if (drag?.id !== e.pointerId) return;
-  drag = null;
-  canvas.classList.remove("pulling");
-  release();
+addEventListener("pointerup", (e) => {
+  if (drag?.pointerId !== e.pointerId) return;
+  drag.moveTo(e.clientX, e.clientY);
+  letGo();
 });
-canvas.addEventListener("pointercancel", cancelPull);
+addEventListener("pointercancel", (e) => {
+  if (drag?.pointerId === e.pointerId) cancelPull();
+});
+canvas.addEventListener("dragstart", (e) => e.preventDefault());
+
+// A mouse wheel sends a few large steps and a trackpad many tiny ones, so add
+// them up and move half a degree at a time.
+let scrolled = 0;
 canvas.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
-    if (canAim()) match.setAim({ tilt: match.aim.tilt - Math.sign(e.deltaY) * 0.5 });
+    // Ignored during a pull, when a finger resting on the mouse can scroll it.
+    if (!canAim() || drag) return;
+    scrolled += clamp(e.deltaY, -SCROLL_PER_NOTCH, SCROLL_PER_NOTCH);
+    const notches = Math.trunc(scrolled / SCROLL_PER_NOTCH);
+    scrolled -= notches * SCROLL_PER_NOTCH;
+    if (notches) match.setAim({ tilt: match.aim.tilt - notches * 0.5 });
   },
   { passive: false },
 );
 
 addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !hud.panelOpen) return cancelPull();
   if (!canAim() || e.metaKey || e.ctrlKey || e.altKey) return;
   // Leave Space and the arrows alone while a button or the slider has focus.
   if ((e.target as Element).closest?.("button, input") && (e.key === " " || e.key.startsWith("Arrow"))) return;
-  if (e.key === "Escape") return cancelPull();
   if (e.repeat) return;
   if (e.key === "1") chooseWeapon("crossbow");
   if (e.key === "2") chooseWeapon("catapult");
@@ -122,7 +153,12 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => {
   if (held.delete(e.key) && e.key === " " && canAim()) release();
 });
-addEventListener("blur", cancelPull);
+// Key releases are lost once focus goes, so let go of the keys. A mouse pull
+// carries on, because its release still arrives.
+addEventListener("blur", () => {
+  if (held.has(" ") && !drag) match.setAim({ pull: 0 });
+  held.clear();
+});
 // Hand the keyboard back to the game once a control has been used by mouse.
 addEventListener("click", (e) => {
   if (e.detail > 0 && (e.target as Element).closest("#controls")) (document.activeElement as HTMLElement).blur();
@@ -149,6 +185,7 @@ function frame(now: number) {
   const dt = clamp((now - previous) / 1000, 0, 0.1);
   previous = now;
   applyKeys(dt);
+  applyDrag();
 
   owed += dt;
   while (owed >= STEP) {
