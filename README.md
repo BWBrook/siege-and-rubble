@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://bwbrook.github.io/siege-and-rubble/"><img src="docs/images/play-now.png" alt="Play now" width="240"></a><br>
-  <sub>Free, in your browser, on a computer or phone. Nothing to install.</sub>
+  <sub>Free, in your browser, on a computer, phone or handheld. Nothing to install.</sub>
 </p>
 
 <p align="center">
@@ -87,13 +87,15 @@ settles. One that lands on its feet fights on.
 
 Every shot is two separate actions: **aim**, then **power**.
 
-| Action | Mouse or touch | Keyboard |
-| --- | --- | --- |
-| Aim | Drag on the scene, or use the arrow buttons for fine changes | Arrow keys |
-| Fire | Pull the power handle down, then let go | Hold Space, then let go |
-| Cancel a pull | Push the handle back up | Escape |
-| Choose a weapon | Buttons | 1 crossbow, 2 catapult |
-| Look at the enemy fort | Button | V |
+| Action | Mouse or touch | Keyboard | Controller |
+| --- | --- | --- | --- |
+| Aim | Drag on the scene, or use the arrow buttons for fine changes | Arrow keys | Left stick, or the D-pad for fine changes |
+| Fire | Pull the power handle down, then let go | Hold Space, then let go | Squeeze RT for power and press A, or hold A, then let go |
+| Cancel a pull | Push the handle back up | Escape | B, or let go of RT |
+| Choose a weapon | Buttons | 1 crossbow, 2 catapult | LB crossbow, RB catapult |
+| Look at the enemy fort | Button | V | Y |
+| Start, or play again | Button | Enter | A or Start |
+| Sound on or off | Button | | Select |
 
 <table>
   <tr>
@@ -105,6 +107,35 @@ Every shot is two separate actions: **aim**, then **power**.
     <td align="center">On a phone</td>
   </tr>
 </table>
+
+Buttons are named as on an Xbox controller. Pass one controller back and forth, or
+connect one each.
+
+<details>
+<summary><b>Steam Deck and other Linux handhelds</b></summary>
+
+These steps have not been tried on every device, so please open an issue if one
+needs changing.
+
+1. In desktop mode, install Chromium from the app store.
+2. Let it see the controller by running this once in a terminal:
+
+   ```sh
+   flatpak override --user --filesystem=/run/udev:ro org.chromium.Chromium
+   ```
+
+3. In Steam, choose **Add a Non-Steam Game** and pick Chromium. Open the new
+   entry's properties and add this to the end of its launch options:
+
+   ```
+   --kiosk --force-device-scale-factor=2 https://bwbrook.github.io/siege-and-rubble/
+   ```
+
+   The `2` makes the text big enough for a small 1080p screen. Try `1.25` on a Steam Deck.
+4. Go back to gaming mode, choose a **Gamepad** layout for it in the controller
+   settings, and play.
+
+</details>
 
 **Tips for new besiegers**
 
@@ -142,6 +173,7 @@ build. The models and the rug are all made in code.
 | `src/layout.ts` | Turns a fort description into blocks, tower drums and figures |
 | `src/ballistics.ts` | Launch speed and the aiming guide |
 | `src/input.ts`, `drag.ts` | Mouse, touch and keyboard control |
+| `src/pad.ts` | Game controller control |
 | `src/sim.ts` | The physical world |
 | `src/match.ts` | Turns, points and how the game ends |
 | `src/view.ts`, `models.ts`, `room.ts` | Drawing the scene |

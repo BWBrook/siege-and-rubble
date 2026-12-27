@@ -4,6 +4,7 @@ import type { Side, WeaponId } from "./config";
 import { Hud } from "./hud";
 import { Input } from "./input";
 import { Match } from "./match";
+import { PadInput } from "./pad";
 import { Sim } from "./sim";
 import { Sound } from "./sound";
 import { View } from "./view";
@@ -16,6 +17,9 @@ const sound = new Sound();
 let match = new Match();
 let played = 0;
 let looking = false;
+
+const toggleLook = () => (looking = !looking);
+const toggleSound = () => (sound.on = !sound.on);
 
 const hud = new Hud({
   start() {
@@ -35,8 +39,8 @@ const hud = new Hud({
     looking = false;
     match.setAim({ turn: match.aim.turn + turn, tilt: match.aim.tilt + tilt });
   },
-  look: () => (looking = !looking),
-  sound: () => (sound.on = !sound.on),
+  look: toggleLook,
+  sound: toggleSound,
 });
 
 const input = new Input({
@@ -52,8 +56,33 @@ const input = new Input({
   fire,
   explainPull: () => hud.explainPull(match),
   chooseWeapon,
-  toggleLook: () => (looking = !looking),
+  toggleLook,
 });
+
+const pad = new PadInput({
+  pads: () => (document.hasFocus() ? gamepads() : null),
+  match: () => match,
+  panelOpen: () => hud.panelOpen,
+  closePanel: () => hud.closePanel(),
+  onUse() {
+    sound.wake();
+    hud.usePad(match);
+  },
+  onAim: () => (looking = false),
+  fire,
+  explainPull: () => hud.explainPull(match),
+  chooseWeapon,
+  toggleLook,
+  toggleSound,
+});
+
+function gamepads() {
+  try {
+    return navigator.getGamepads();
+  } catch {
+    return []; // some sites that embed the game do not allow controllers
+  }
+}
 
 function chooseWeapon(id: WeaponId) {
   match.chooseWeapon(id);
@@ -108,6 +137,7 @@ function frame(now: number) {
   const dt = clamp((now - previous) / 1000, 0, 0.1);
   previous = now;
   input.update(dt);
+  pad.update(dt);
   for (owed += dt; owed >= STEP; owed -= STEP) step(now);
   hud.update(match, looking, sound.on);
   view.draw(match, owed / STEP, dt, looking);

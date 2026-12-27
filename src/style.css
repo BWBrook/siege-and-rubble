@@ -81,6 +81,19 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .extras { display: grid; gap: 4px; }
 .extras button { padding: 4px 8px; border: 0; border-radius: 4px; background: none; text-align: left; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
 
+/* Controller buttons, shown only while a controller is in use. */
+kbd {
+  display: none; min-width: 22px; margin-left: 6px; padding: 0 5px; border-radius: 11px;
+  background: var(--ink); color: #fff; font: 700 14px/22px Figtree, sans-serif; text-align: center;
+}
+#start kbd { background: #fff; color: var(--ink); vertical-align: middle; }
+.pad-only { display: none; }
+.pad kbd { display: inline-block; }
+.pad .pad-only { display: block; margin-top: 6px; }
+#power span { text-align: center; }
+#power span:first-child kbd { display: none; }
+.pad #power span:first-child kbd { display: block; width: max-content; margin: 2px auto; }
+
 #panel {
   width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; padding: 30px 34px 34px;
   border: 0; border-radius: 10px; border-top: 16px solid var(--amber); border-bottom: 16px solid var(--cobalt);
@@ -115,7 +128,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 }
 @media (hover: none) { #panel .keys { display: none; } }
 /* A phone on its side: controls on the left, power on the right, scene between. */
-@media (max-height: 520px) and (orientation: landscape) {
+@media (max-height: 600px) and (orientation: landscape) {
   #top { grid-template-columns: 1fr minmax(0, auto) 1fr; padding: 8px; }
   #status { grid-area: auto; font-size: 15px; padding: 6px 14px; }
   #dock { bottom: 8px; width: calc(100% - 16px); grid-template-columns: 210px 1fr; align-items: end; }
@@ -127,5 +140,6 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
   .step button { height: 38px; }
   .extras { display: flex; justify-content: space-between; gap: 0; }
   .extras button { padding: 4px 2px; font-size: 14px; }
+  .pad .extras { display: grid; }
 }
 @media (prefers-reduced-motion: reduce) { .roster svg { transition: none; } }

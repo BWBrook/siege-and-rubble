@@ -22,6 +22,8 @@ export class Hud {
   readonly power = $("power");
   private readonly panel = $<HTMLDialogElement>("panel");
   private standing = ["", ""];
+  /** Whether a controller was the last thing used, so its buttons are shown. */
+  private padInUse = false;
 
   constructor(actions: HudActions) {
     TEAMS.forEach((team, side) => {
@@ -30,7 +32,7 @@ export class Hud {
     for (const id of Object.keys(WEAPONS) as WeaponId[]) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = WEAPONS[id].name;
+      button.innerHTML = `${WEAPONS[id].name}<kbd>${id === "crossbow" ? "LB" : "RB"}</kbd>`;
       button.onclick = () => actions.chooseWeapon(id);
       this.weaponButtons[id] = button;
       $("weapons").append(button);
@@ -45,7 +47,9 @@ export class Hud {
       `land a disc on the gold square to score ${treasure} and end the game. The higher total wins.`;
     $("look").onclick = actions.look;
     $("sound").onclick = actions.sound;
-    // Closing the panel starts the game, whether by the button or by Escape.
+    // Go back to showing the touch controls once somebody uses them.
+    addEventListener("pointerdown", () => this.showPad(false));
+    // Closing the panel starts the game, whether by the button, Escape or a controller.
     $("start").onclick = () => this.panel.close();
     this.panel.onclose = actions.start;
     this.panel.showModal();
@@ -53,6 +57,22 @@ export class Hud {
 
   get panelOpen() {
     return this.panel.open;
+  }
+
+  closePanel() {
+    this.panel.close();
+  }
+
+  /** Show the controller's buttons beside the controls they work. */
+  usePad(match: Match) {
+    if (this.padInUse) return;
+    this.showPad(true);
+    if (!this.panelOpen && match.phase === "aiming" && match.shotsFired < 2) this.explainPull(match);
+  }
+
+  private showPad(show: boolean) {
+    this.padInUse = show;
+    document.body.classList.toggle("pad", show);
   }
 
   /** How far the power handle can move, in pixels. */
@@ -82,7 +102,7 @@ export class Hud {
     $("last-pull").hidden = last === undefined;
     $("last-pull").style.setProperty("--at", String(last ?? 0));
     $("look").setAttribute("aria-pressed", String(looking));
-    $("look").textContent = looking ? "Back to weapon" : "Look at enemy fort";
+    $("look-label").textContent = looking ? "Back to weapon" : "Look at enemy fort";
     $("sound").setAttribute("aria-pressed", String(soundOn));
     $("sound").textContent = soundOn ? "Sound on" : "Sound off";
     this.updateRosters(match);
@@ -108,13 +128,18 @@ export class Hud {
   }
 
   announceTurn(match: Match) {
+    // A game that starts with a controller comes with a reminder.
+    if (this.padInUse && !match.shotsFired) return this.explainPull(match);
     const next = `${TEAMS[match.turn].name} to fire.`;
     this.status(match.lastShot ? `${describe(match.lastShot)} ${next}` : next);
   }
 
-  /** Shown after a tap on the power handle that pulled nothing back. */
+  /** Shown after a tap that pulled nothing back, and when a controller is first used. */
   explainPull(match: Match) {
-    this.status(`${TEAMS[match.turn].name} to fire. Pull the power handle down, then let go.`);
+    const how = this.padInUse
+      ? "Aim with the left stick. Squeeze RT for power, then press A."
+      : "Pull the power handle down, then let go.";
+    this.status(`${TEAMS[match.turn].name} to fire. ${how}`);
   }
 
   status(text: string) {
@@ -154,7 +179,7 @@ export class Hud {
     table.tBodies[0].innerHTML = rows
       .map(([name, scores]) => `<tr><th scope="row">${name}</th>${scores.map((n) => `<td>${n}</td>`).join("")}</tr>`)
       .join("");
-    $("start").textContent = "Play again";
+    $("start-label").textContent = "Play again";
     this.panel.showModal();
   }
 }
