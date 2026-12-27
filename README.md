@@ -8,6 +8,11 @@
 </p>
 
 <p align="center">
+  <a href="https://bwbrook.github.io/siege-and-rubble/"><img src="docs/images/play-now.png" alt="Play now" width="240"></a><br>
+  <sub>Free, in your browser, on a computer or phone. Nothing to install.</sub>
+</p>
+
+<p align="center">
   <a href="#play-it">Play it</a> ·
   <a href="#how-to-win">How to win</a> ·
   <a href="#controls">Controls</a> ·
@@ -38,7 +43,11 @@ and no two shots bring down quite the same rubble.
 
 ## Play it
 
-You need [Node.js](https://nodejs.org) 22 or later, and somebody to beat.
+**[Play it in your browser](https://bwbrook.github.io/siege-and-rubble/).** All you
+need is somebody to beat. Pass the mouse or phone back and forth between shots.
+
+To run your own copy, which you can then [customise](#make-it-your-own), you need
+[Node.js](https://nodejs.org) 22 or later:
 
 ```sh
 git clone https://github.com/BWBrook/siege-and-rubble.git
@@ -47,8 +56,7 @@ npm install
 npm run dev
 ```
 
-Open the address it prints, usually http://localhost:5173, and pass the mouse
-back and forth.
+Open the address it prints, usually http://localhost:5173.
 
 **Want a copy to keep?** `npm run build` packs the whole game into one file,
 `dist/index.html`. Double-click it to play.
