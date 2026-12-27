@@ -17,9 +17,10 @@
 
     <div id="dock" hidden>
       <div id="power" role="img" aria-label="Power handle. Pull down and let go to fire, or hold and release Space.">
-        <span>Power</span>
+        <span>Power<kbd>RT</kbd></span>
         <output id="pull-value"></output>
         <div id="track"><i id="last-pull"></i><b id="handle"></b></div>
+        <span class="pad-only">Fire<kbd>A</kbd></span>
       </div>
       <section id="controls" aria-label="Weapon controls">
         <div id="weapons" role="group" aria-label="Weapon"></div>
@@ -34,7 +35,7 @@
           <button type="button" data-tilt="0.5" aria-label="Tilt up"><svg viewBox="0 0 20 20"><path d="m3 13 7-7 7 7" /></svg></button>
         </div>
         <div class="extras">
-          <button id="look" type="button" aria-pressed="false">Look at enemy fort</button>
+          <button id="look" type="button" aria-pressed="false"><span id="look-label">Look at enemy fort</span><kbd>Y</kbd></button>
           <button id="sound" type="button" aria-pressed="true">Sound on</button>
         </div>
       </section>
@@ -51,12 +52,13 @@
         <p>The <b>crossbow</b> skims a disc along the rug, or higher if you tilt up. The <b>catapult</b> lobs one over the wall.</p>
         <p id="scoring"></p>
         <p class="keys">On a keyboard: arrows aim, hold Space to pull and release it to fire, 1 and 2 choose a weapon, V looks at the enemy fort.</p>
+        <p class="keys">On a controller: the left stick aims, and the D-pad makes fine changes. Squeeze RT for power and press A to fire, or hold A and let go. B cancels, LB and RB choose a weapon, Y looks at the enemy fort.</p>
       </div>
       <div id="tally" hidden>
         <p id="panel-text"></p>
         <table><thead><tr><td></td><th scope="col"></th><th scope="col"></th></tr></thead><tbody></tbody></table>
       </div>
-      <button id="start" type="button">Start game</button>
+      <button id="start" type="button"><span id="start-label">Start game</span><kbd>A</kbd></button>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
